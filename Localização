@@ -1,0 +1,85 @@
+const express = require('express');
+const app = express();
+app.use(express.json());
+
+const dispositivos = {};
+const TOKEN_SECRETO = process.env.TOKEN_SECRETO || 'troque-este-token';
+
+app.post('/api/location', (req, res) => {
+  const auth = req.headers.authorization;
+  if (auth !== `Bearer ${TOKEN_SECRETO}`) {
+    return res.status(401).json({ erro: 'Nao autorizado' });
+  }
+
+  const { deviceId, latitude, longitude, accuracy } = req.body;
+  if (!deviceId || latitude == null || longitude == null) {
+    return res.status(400).json({ erro: 'Dados incompletos' });
+  }
+
+  dispositivos[deviceId] = {
+    latitude: Number(latitude),
+    longitude: Number(longitude),
+    accuracy: accuracy != null ? Number(accuracy) : null,
+    atualizadoEm: new Date().toISOString()
+  };
+
+  res.json({ ok: true });
+});
+
+app.get('/api/location/:deviceId', (req, res) => {
+  const dados = dispositivos[req.params.deviceId];
+  if (!dados) return res.status(404).json({ erro: 'Sem dados ainda' });
+  res.json(dados);
+});
+
+app.get('/', (req, res) => {
+  res.send(`
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rastreador 31984707538</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <style>
+    body, html { margin: 0; height: 100%; font-family: sans-serif; }
+    #map { height: 100%; width: 100%; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script>
+    const deviceId = '31984707538';
+    const map = L.map('map').setView([-19.766, -44.086], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+    let marker = null;
+
+    async function atualizar() {
+      const res = await fetch('/api/location/' + deviceId);
+      if (!res.ok) return;
+      const d = await res.json();
+      const pos = [d.latitude, d.longitude];
+      if (!marker) {
+        marker = L.marker(pos).addTo(map);
+        map.setView(pos, 16);
+      } else {
+        marker.setLatLng(pos);
+      }
+      marker.bindPopup(
+        'ID: ' + deviceId +
+        '<br>Precisao: ' + (d.accuracy ?? '?') + 'm' +
+        '<br>Atualizado: ' + d.atualizadoEm
+      ).openPopup();
+    }
+
+    atualizar();
+    setInterval(atualizar, 10000);
+  </script>
+</body>
+</html>
+  `);
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log('Rodando na porta', PORT));
